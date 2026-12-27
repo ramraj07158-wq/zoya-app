@@ -1,0 +1,115 @@
+name: APK
+on: [push, workflow_dispatch]
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 17
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.7'
+      - name: Code
+        run: |
+          mkdir -p app/src/main/java/com/zoya/ai
+          cat > settings.gradle <<'EOF'
+          pluginManagement { repositories { google(); mavenCentral(); gradlePluginPortal() } }
+          dependencyResolutionManagement { repositories { google(); mavenCentral() } }
+          include ':app'
+          EOF
+          cat > app/build.gradle <<'EOF'
+          plugins { id 'com.android.application' version '8.5.2' }
+          android {
+            namespace 'com.zoya.ai'
+            compileSdk 34
+            defaultConfig { applicationId 'com.zoya.ai'; minSdk 24; targetSdk 34; versionCode 1; versionName '1.0' }
+          }
+          EOF
+          cat > app/src/main/AndroidManifest.xml <<'EOF'
+          <manifest xmlns:android="http://schemas.android.com/apk/res/android">
+            <queries><intent><action android:name="android.intent.action.TTS_SERVICE"/></intent></queries>
+            <application android:label="Zoya AI" android:theme="@android:style/Theme.Material.NoActionBar">
+              <activity android:name=".MainActivity" android:exported="true">
+                <intent-filter>
+                  <action android:name="android.intent.action.MAIN"/>
+                  <category android:name="android.intent.category.LAUNCHER"/>
+                </intent-filter>
+              </activity>
+            </application>
+          </manifest>
+          EOF
+          cat > app/src/main/java/com/zoya/ai/MainActivity.java <<'EOF'
+          package com.zoya.ai;
+          import android.app.Activity;
+          import android.content.Intent;
+          import android.os.Bundle;
+          import android.speech.RecognizerIntent;
+          import android.speech.tts.TextToSpeech;
+          import android.widget.*;
+          import java.text.DateFormat;
+          import java.util.*;
+
+          public class MainActivity extends Activity {
+            TextView out;
+            TextToSpeech tts;
+
+            protected void onCreate(Bundle b) {
+              super.onCreate(b);
+              LinearLayout l = new LinearLayout(this);
+              l.setOrientation(LinearLayout.VERTICAL);
+              l.setPadding(48, 120, 48, 48);
+              l.setBackgroundColor(0xFF030712);
+              out = new TextView(this);
+              out.setTextSize(22);
+              out.setTextColor(0xFF00E5FF);
+              out.setText("ZOYA AI\n\nBoliye: time, date, ya 'WhatsApp main aa raha hoon'");
+              EditText in = new EditText(this);
+              in.setHint("Yahan likhein");
+              Button send = new Button(this);
+              send.setText("Bhejein");
+              send.setOnClickListener(v -> run(in.getText().toString()));
+              Button mic = new Button(this);
+              mic.setText("🎤 Bolein");
+              mic.setOnClickListener(v -> {
+                Intent i = new Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH);
+                i.putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM);
+                i.putExtra(RecognizerIntent.EXTRA_LANGUAGE, "hi-IN");
+                try { startActivityForResult(i, 1); } catch (Exception e) { say("Mic nahin chal raha"); }
+              });
+              l.addView(out); l.addView(in); l.addView(send); l.addView(mic);
+              setContentView(l);
+              tts = new TextToSpeech(this, s -> { if (s == TextToSpeech.SUCCESS) tts.setLanguage(new Locale("hi", "IN")); });
+            }
+
+            protected void onActivityResult(int q, int r, Intent d) {
+              if (q == 1 && r == RESULT_OK && d != null)
+                run(d.getStringArrayListExtra(RecognizerIntent.EXTRA_RESULTS).get(0));
+            }
+
+            void run(String t) {
+              String s = t.toLowerCase().trim();
+              if (s.startsWith("whatsapp") || s.startsWith("व्हाट्सएप") || s.startsWith("व्हाट्सऐप")) {
+                int cut = s.indexOf(' ');
+                Intent i = new Intent(Intent.ACTION_SEND).setType("text/plain").setPackage("com.whatsapp");
+                i.putExtra(Intent.EXTRA_TEXT, cut < 0 ? "" : t.trim().substring(cut + 1));
+                try { startActivity(i); } catch (Exception e) { say("WhatsApp nahin mila"); }
+              } else if (s.contains("time") || s.contains("टाइम") || s.contains("समय")) {
+                say("Abhi " + DateFormat.getTimeInstance(DateFormat.SHORT).format(new Date()) + " hue hain");
+              } else if (s.contains("date") || s.contains("डेट") || s.contains("तारीख")) {
+                say("Aaj " + DateFormat.getDateInstance(DateFormat.LONG).format(new Date()) + " hai");
+              } else say("Yeh main abhi nahin seekhi");
+            }
+
+            void say(String m) {
+              out.setText(m);
+              tts.speak(m, TextToSpeech.QUEUE_FLUSH, null, "z");
+            }
+          }
+          EOF
+      - run: gradle :app:assembleDebug
+      - uses: actions/upload-artifact@v4
+        with:
+          name: zoya-apk
+          path: app/build/outputs/apk/debug/app-debug.apk
